@@ -1,0 +1,175 @@
+# RestoAdmin — full stack orchestration
+# All configuration comes from the .env file (copy .env.example to .env).
+#
+# ⚠️ Names referenced by the frontend and the n8n workflows — do NOT rename:
+#   service "backend"             (nginx in the frontend proxies to http://backend:8080)
+#   container "restoadmin-evolution-evoapicloud", "restoadmin-n8n", "restoadmin-redis"
+#   host ports 5000 (backend) and 8081 (Evolution), used by workflows via host.docker.internal
+name: restoadmin
+
+services:
+  # ─────────────── PostgreSQL ───────────────
+  postgres:
+    image: postgres:18-alpine
+    container_name: restoadmin-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:-postgres}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      POSTGRES_DB: "${POSTGRES_DB:-restoadmin}"
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      # Runs only the first time the database is created (empty volume)
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h 127.0.0.1 forces TCP, so it does not pass during the temporary init server
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - restoadmin-network
+
+  # ─────────────── Redis (Evolution API cache + n8n message buffer and locks) ───────────────
+  redis:
+    image: redis:7-alpine
+    container_name: restoadmin-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - restoadmin-network
+
+  # ─────────────── Backend API (.NET) ───────────────
+  backend:
+    build:
+      context: "${BACKEND_CONTEXT:-https://github.com/ReyesXTech/RestoAdminBackend.git#main}"
+    image: restoadmin-backend:local
+    container_name: restoadmin-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-restoadmin};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD}"
+      Jwt__SecretKey: "${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env (min. 32 characters)}"
+      ApiKey: "${AGENT_API_KEY:?Set AGENT_API_KEY in .env}"
+      StorageSettings__BasePath: "/app/images"
+      Seed__AdminPassword: "${ADMIN_PASSWORD:-Admin123!}"
+      Seed__AdminPhone: "${ADMIN_PHONE:-+5350000000}"
+    ports:
+      - "${BACKEND_PORT:-5000}:8080"
+    volumes:
+      - images_data:/app/images
+    networks:
+      - restoadmin-network
+
+  # ─────────────── Frontend (Angular + nginx) ───────────────
+  frontend:
+    build:
+      context: "${FRONTEND_CONTEXT:-https://github.com/ReyesXTech/RestoAdminFrontend.git#main}"
+    image: restoadmin-frontend:local
+    container_name: restoadmin-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-4200}:80"
+    networks:
+      - restoadmin-network
+
+  # ─────────────── Evolution API (WhatsApp gateway) ───────────────
+  evolution:
+    image: "${EVOLUTION_IMAGE:-evoapicloud/evolution-api@sha256:6b195676b09abbbd8ac9372cd961674dea2587f23dc9bc1d1e6a595372556fb1}"
+    # Container name is used by n8n workflows (http://restoadmin-evolution-evoapicloud:8080)
+    container_name: restoadmin-evolution-evoapicloud
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${EVOLUTION_PORT:-8081}:8080"
+    extra_hosts:
+      # Evolution downloads product images from http://host.docker.internal:5000 (already automatic on Docker Desktop)
+      - "host.docker.internal:host-gateway"
+    environment:
+      AUTHENTICATION_TYPE: apikey
+      AUTHENTICATION_API_KEY: "${EVOLUTION_API_KEY:?Set EVOLUTION_API_KEY in .env}"
+      SERVER_URL: "http://localhost:${EVOLUTION_PORT:-8081}"
+
+      # PostgreSQL (own schema "evolution" inside the shared database)
+      DATABASE_ENABLED: "true"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-restoadmin}?schema=evolution"
+      DATABASE_CONNECTION_CLIENT_NAME: evolution_exchange
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
+      DATABASE_SAVE_MESSAGE_UPDATE: "true"
+      DATABASE_SAVE_DATA_CONTACTS: "true"
+      DATABASE_SAVE_DATA_CHATS: "true"
+      DATABASE_SAVE_DATA_LABELS: "true"
+      DATABASE_SAVE_DATA_HISTORIC: "true"
+
+      # WhatsApp
+      CONFIG_SESSION_PHONE_VERSION: "${WHATSAPP_WEB_VERSION:-2.3000.1033773198}"
+      # Evolution refuses the session (badSession/401) after 30 QR rotations; give it room
+      QRCODE_LIMIT: "100"
+      GLOBAL_PROXY: "${GLOBAL_PROXY:-}"
+
+      # Redis
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: "redis://restoadmin-redis:6379"
+      CACHE_REDIS_PREFIX_KEY: evolution
+      CACHE_REDIS_SAVE_INSTANCES: "true"
+      CACHE_LOCAL_ENABLED: "false"
+    networks:
+      - restoadmin-network
+
+  # ─────────────── n8n (workflows + LLM agent) ───────────────
+  n8n:
+    image: "${N8N_IMAGE:-rxchi1d/n8n-ffmpeg@sha256:dd5fbab53f83264a0ebc8ca38e11e5a6b19f481557abc73fe1d7b6d6788c08ec}"
+    container_name: restoadmin-n8n
+    restart: unless-stopped
+    ports:
+      - "${N8N_HOST_PORT:-5678}:5678"
+    environment:
+      N8N_HOST: localhost
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      NODE_ENV: production
+      WEBHOOK_URL: "http://localhost:${N8N_HOST_PORT:-5678}/"
+      # Required by the audio workflow: Code node writes to /tmp and runs ffmpeg through child_process
+      N8N_RESTRICT_FILE_ACCESS_TO: /tmp
+      NODES_EXCLUDE: "[]"
+      NODE_FUNCTION_ALLOW_BUILTIN: "fs,child_process"
+    extra_hosts:
+      # Lets n8n reach LM Studio and the published ports on the host (already automatic on Docker Desktop)
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks:
+      - restoadmin-network
+
+networks:
+  restoadmin-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  images_data:
+  n8n_data:
+    # Set N8N_VOLUME_NAME=n8n_data in .env to reuse an existing n8n volume
+    name: "${N8N_VOLUME_NAME:-restoadmin_n8n_data}"
