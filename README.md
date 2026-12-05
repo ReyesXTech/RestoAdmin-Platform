@@ -189,7 +189,8 @@ flowchart LR
 ## ✅ Prerequisites
 
 - **Docker** with Docker Compose v2 (Docker Desktop on Windows/macOS).
-- **Internet access** on the first run (images are pulled and the app is built from GitHub).
+- **Internet access** on the first run (base images are pulled and the backend/frontend are built).
+- **Access to the private source repositories** — see [Building from private repositories](#building-from-private-repositories).
 - **LM Studio** on the host, with a ~4B model loaded (tested with `qwen3.5-4b`) and the **local server enabled**. Any free port works.
 - **A mobile phone line** to link to Evolution API (QR code scan). The bot currently works with Cuban phone numbers.
 - *(Optional)* a **Groq** API key for voice-note transcription and a **LocationIQ** key for shared locations.
@@ -203,7 +204,7 @@ flowchart LR
 ```bash
 # 1. Clone this repository
 git clone https://github.com/ReyesXTech/RestoAdmin-Platform.git
-cd RestoAdmin
+cd RestoAdmin-Platform
 
 # 2. Create your configuration and edit it (passwords, keys...)
 cp .env.example .env          # Windows (cmd/PowerShell): copy .env.example .env
@@ -224,6 +225,32 @@ Open **http://localhost:4200** and sign in with the [default credentials](#-defa
 
 > The database starts **empty**: create your products (with photos) and set the exchange rate from the dashboard before testing the bot, because the bot reads both.
 
+### Building from private repositories
+
+The four repositories are **private**, so `docker compose` cannot clone them anonymously. Two options:
+
+1. **Local clones (recommended)** — clone the code repositories next to this one:
+
+   ```bash
+   git clone https://github.com/ReyesXTech/RestoAdminBackend.git
+   git clone https://github.com/ReyesXTech/RestoAdminFrontend.git
+   ```
+
+   and point the build contexts at them in `.env`:
+
+   ```dotenv
+   BACKEND_CONTEXT=../RestoAdminBackend
+   FRONTEND_CONTEXT=../RestoAdminFrontend
+   ```
+
+2. **Personal access token in the URL** — only for CI:
+
+   ```dotenv
+   BACKEND_CONTEXT=https://<user>:<token>@github.com/ReyesXTech/RestoAdminBackend.git#main
+   ```
+
+   Never commit that URL: `.env` is ignored, but a token in a committed file is a leak.
+
 ### Stop / remove
 
 ```bash
@@ -239,7 +266,7 @@ The dashboard works right after the Quick Start. To enable the WhatsApp bot:
 
 1. **LM Studio** — load a model and start the local server (note the port).
 2. **n8n** — open http://localhost:5678 and create your owner account.
-3. **Community nodes** — in *Settings → Community nodes* install the packages the workflows use: `n8n-nodes-evolution-api`, `n8n-nodes-msg-buffer` and `n8n-nodes-groq`.
+3. **Community nodes** — in *Settings → Community nodes* install the packages the workflows use: `n8n-nodes-evolution-api`, `n8n-nodes-msg-buffer`, `n8n-nodes-groq`, `n8n-nodes-transcribe-audio` and `n8n-nodes-lmstudio`.
 4. **Workflows** — import the workflows from the [n8n repository](https://github.com/ReyesXTech/RestoAdmin_n8n-order-bot) (main workflow + the *Confirm Order Tool* and *Writing* sub-workflows) following the instructions there. Import with the n8n CLI so the workflow IDs are preserved: the main workflow calls the sub-workflows by ID.
 5. **Credentials** — create the ones the workflows use:
 
@@ -401,6 +428,9 @@ docker stats                                   # resource usage
 | Backend returns 401 to n8n | `AGENT_API_KEY` in `.env` and the key in the n8n nodes differ. |
 | Backend rejects the delivery time | It must be later today in Cuba local time; check the time zone of n8n and the backend container. |
 | Evolution does not deliver messages to n8n | The instance webhook must use `http://restoadmin-n8n:5678/webhook/<path>` and the main workflow must be **active**. |
+| Evolution shows `open` but new messages never arrive (only old history does) | The WhatsApp socket went stale, a known Baileys issue after long sessions or many restarts. Fix: `docker compose restart evolution`. The QR scan is not needed: the session is stored in the database. |
+| WhatsApp says *Couldn't link device, try again later* | The account already has 4 linked devices, or too many attempts in a short window. Remove old *Evolution API* entries under *Linked devices* and wait 30–60 minutes before retrying. |
+| The bot answers your own messages | The `From me?` filter in the main workflow must send `fromMe == false` to the processing branch. Own messages (`fromMe == true`) are ignored on purpose, otherwise the bot answers its own replies. |
 | Product photos vanish | They live in the `images_data` volume; `docker compose down -v` deletes it. |
 
 ---
