@@ -90,7 +90,7 @@ services:
 
   # ─────────────── Evolution API (WhatsApp gateway) ───────────────
   evolution:
-    image: "${EVOLUTION_IMAGE:-evoapicloud/evolution-api@sha256:6b195676b09abbbd8ac9372cd961674dea2587f23dc9bc1d1e6a595372556fb1}"
+    image: "${EVOLUTION_IMAGE_REF:-evoapicloud/evolution-api@sha256:6b195676b09abbbd8ac9372cd961674dea2587f23dc9bc1d1e6a595372556fb1}"
     # Container name is used by n8n workflows (http://restoadmin-evolution-evoapicloud:8080)
     container_name: restoadmin-evolution-evoapicloud
     restart: unless-stopped
