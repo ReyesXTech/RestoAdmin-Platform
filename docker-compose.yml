@@ -171,6 +171,12 @@ services:
 networks:
   restoadmin-network:
     driver: bridge
+    driver_opts:
+      # El enlace del host tiene un MTU real de 1460 (medido con ping -f -l):
+      # por encima de eso los paquetes grandes se pierden sin aviso, y eso rompe
+      # el handshake TLS/WebSocket de WhatsApp (sesión "open" que no recibe) y
+      # deja envíos en PENDING. Docker usa 1500 por defecto; lo alineamos.
+      com.docker.network.driver.mtu: "1460"
 
 volumes:
   postgres_data:
