@@ -67,6 +67,8 @@ services:
       StorageSettings__BasePath: "/app/images"
       Seed__AdminPassword: "${ADMIN_PASSWORD:-Admin123!}"
       Seed__AdminPhone: "${ADMIN_PHONE:-+5350000000}"
+      # Email del administrador inicial (identificador de login del SaaS).
+      Seed__AdminEmail: "${ADMIN_EMAIL:-admin@restoadmin.local}"
     ports:
       - "${BACKEND_PORT:-5000}:8080"
     volumes:
