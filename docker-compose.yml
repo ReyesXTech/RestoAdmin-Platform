@@ -128,6 +128,12 @@ services:
       QRCODE_LIMIT: "100"
       GLOBAL_PROXY: "${GLOBAL_PROXY:-}"
 
+      # Diagnóstico del "socket medio muerto" (los mensajes llegan al teléfono pero
+      # Evolution no los emite). Con DEBUG se ve si WhatsApp entrega el evento y
+      # Evolution lo descarta. Subirlo solo mientras se investiga: es muy verboso.
+      LOG_LEVEL: "${EVOLUTION_LOG_LEVEL:-DEBUG}"
+      LOG_BAILEYS: "${EVOLUTION_LOG_BAILEYS:-debug}"
+
       # Redis
       CACHE_REDIS_ENABLED: "true"
       CACHE_REDIS_URI: "redis://restoadmin-redis:6379"
