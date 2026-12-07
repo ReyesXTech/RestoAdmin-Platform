@@ -88,6 +88,11 @@ services:
       Seed__AdminPhone: "${ADMIN_PHONE:-+5350000000}"
       # Email del administrador inicial (identificador de login del SaaS).
       Seed__AdminEmail: "${ADMIN_EMAIL:-admin@restoadmin.local}"
+      # Dueño de la plataforma: recibe y aprueba las solicitudes de alta.
+      Platform__OwnerEmail: "${PLATFORM_OWNER_EMAIL:-rafa.ale.reyes.trabajo@gmail.com}"
+      # Bloqueo de cuenta por intentos fallidos.
+      Security__MaxLoginAttempts: "${MAX_LOGIN_ATTEMPTS:-5}"
+      Security__LockoutMinutes: "${LOCKOUT_MINUTES:-15}"
       # Email: en desarrollo Mailpit captura todo; en producción se apunta al
       # proveedor real (Brevo/Resend) solo cambiando estas variables en el .env.
       Email__Provider: "${EMAIL_PROVIDER:-smtp}"
