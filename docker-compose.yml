@@ -105,6 +105,14 @@ services:
       Email__UseStartTls: "${EMAIL_USE_STARTTLS:-false}"
       # URL pública del frontend (para los enlaces de los correos)
       Frontend__BaseUrl: "${FRONTEND_PUBLIC_URL:-http://localhost:4200}"
+      # Secreto compartido con el webhook de aviso de pedido listo en n8n.
+      N8n__OrderReadyWebhookSecret: "${N8N_ORDER_READY_SECRET:-}"
+      # Evolución para el panel de WhatsApp (crear instancia, QR, estado).
+      Evolution__BaseUrl: "http://evolution:8080"
+      Evolution__ApiKey: "${EVOLUTION_API_KEY:?Set EVOLUTION_API_KEY in .env}"
+      Evolution__WebhookUrl: "http://n8n:5678/webhook/1234"
+      # Redis: limpieza de las claves que deja Evolution al eliminar una instancia.
+      Redis__ConnectionString: "redis:6379"
     ports:
       - "${BACKEND_PORT:-5000}:8080"
     volumes:
@@ -187,7 +195,7 @@ services:
     container_name: restoadmin-n8n
     restart: unless-stopped
     ports:
-      - "${N8N_HOST_PORT:-5678}:5678"
+      - "127.0.0.1:${N8N_HOST_PORT:-5678}:5678"
     environment:
       N8N_HOST: localhost
       N8N_PORT: "5678"
